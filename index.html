@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bluff with friends</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Trebuchet MS',sans-serif;background:radial-gradient(circle at 50% 30%,#17705a,#08352c) fixed;color:#fff8e7;min-height:100vh;text-align:center;padding:16px}
+main{max-width:640px;margin:auto}
+h1{font:bold 3.2rem Georgia,serif;margin:24px 0}
+input,select,button{font:inherit;padding:12px;border-radius:10px;border:0;margin:4px}
+button{background:#ffc83d;color:#2b1d00;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+.red{background:#e5484d;color:#fff}
+.players{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+.p{background:#0006;padding:8px 14px;border-radius:20px;border:2px solid transparent}
+.turn{border-color:#ffc83d;box-shadow:0 0 14px #ffc83d}
+.table{min-height:170px;border:6px solid #6b4423;border-radius:90px;margin:12px 0;padding:24px;display:flex;flex-direction:column;justify-content:center;gap:8px}
+.back{display:inline-block;width:38px;height:56px;border:3px solid #fff;border-radius:6px;background:repeating-linear-gradient(45deg,#b3262b 0 5px,#7d151a 5px 10px);margin-left:-18px;animation:drop .3s}
+@keyframes drop{from{transform:translateY(-40px) rotate(20deg);opacity:0}}
+.hand{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:14px 0}
+.card{width:52px;height:76px;background:#fff;color:#111;border-radius:8px;margin:0;padding:0;font-size:1.25rem;transition:transform .15s}
+.card.r{color:#c81e24}
+.card.sel{transform:translateY(-12px);box-shadow:0 0 0 4px #ffc83d}
+.log{opacity:.85;font-size:.95rem;min-height:3em}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const $=id=>document.getElementById(id);
+const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let token;
+try{token=sessionStorage.getItem('bt')}catch(e){}
+token=token||Math.random().toString(36).slice(2);
+try{sessionStorage.setItem('bt',token)}catch(e){}
+let peer,conn,isHost=false,code='',view=null,selected=new Set(),G=null;
+
+function home(msg=''){
+  const room=new URLSearchParams(location.search).get('room')||'';
+  $('app').innerHTML=`<h1>🂠 Bluff</h1>
+  <input id="name" placeholder="Your name" maxlength="12"><br>
+  <button onclick="createRoom()">Create room</button><p style="margin:16px">or join a friend</p>
+  <input id="code" placeholder="Room code" maxlength="5" value="${esc(room)}">
+  <button onclick="joinRoom()">Join room</button><p>${esc(msg)}</p>`;
+}
+const myName=()=>$('name').value.trim()||'Player';
+
+/* ---------- Host: holds the real game ---------- */
+function createRoom(){
+  const name=myName();
+  code=Math.random().toString(36).slice(2,7).toUpperCase().padEnd(5,'X');
+  isHost=true;
+  G={players:[{token,name,hand:[],conn:null,online:true}],started:false,log:'Waiting for friends'};
+  peer=new Peer('bluffgame-'+code);
+  peer.on('open',sync);
+  peer.on('error',e=>home('Connection problem ('+e.type+'). Try again.'));
+  peer.on('connection',c=>{
+    c.on('data',m=>{
+      if(m.type==='join')return join(c,m);
+      const i=G.players.findIndex(p=>p.conn===c);
+      if(i>=0)act(i,m);
+    });
+    c.on('close',()=>{
+      const p=G.players.find(x=>x.conn===c);
+      if(!p)return;
+      if(!G.started)G.players.splice(G.players.indexOf(p),1);
+      else{p.online=false;G.log=p.name+' disconnected';if(G.players[G.turn]===p)advance();}
+      sync();
+    });
+  });
+}
+function join(c,m){
+  let p=G.players.find(x=>x.token===m.token);
+  if(p){p.conn=c;p.online=true;}
+  else if(G.started||G.players.length>=8)return c.send({type:'error',text:'Room is full or the game has started.'});
+  else G.players.push({token:m.token,name:String(m.name).slice(0,12),hand:[],conn:c,online:true});
+  sync();
+}
+function start(){
+  if(G.players.length<2)return;
+  const deck=RANKS.flatMap(r=>['♠','♥','♦','♣'].map(s=>r+s));
+  for(let i=deck.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
+  G.players=G.players.filter(p=>p.online);
+  G.players.forEach(p=>p.hand=[]);
+  deck.forEach((c,i)=>G.players[i%G.players.length].hand.push(c));
+  G.players.forEach(p=>p.hand.sort((a,b)=>RANKS.indexOf(a.slice(0,-1))-RANKS.indexOf(b.slice(0,-1))));
+  Object.assign(G,{started:true,turn:0,pile:[],rank:null,last:null,winner:null,log:'Cards dealt. '+G.players[0].name+' starts.'});
+  sync();
+}
+function newRound(i){G.pile=[];G.rank=null;G.last=null;G.turn=i;if(!G.players[i].online)advance();}
+function advance(){
+  if(G.winner!==null)return;
+  for(let k=0;k<G.players.length;k++){
+    G.turn=(G.turn+1)%G.players.length;
+    if(G.last&&G.turn===G.last.by){
+      if(!G.players[G.turn].hand.length){G.winner=G.turn;return;}
+      G.log+=' Everyone passed, pile cleared.';
+      return newRound(G.turn);
+    }
+    if(G.players[G.turn].online)return;
+  }
+}
+function act(i,m){
+  if(!G.started||G.winner!==null||i!==G.turn)return;
+  const p=G.players[i],lp=G.last&&G.players[G.last.by];
+  if(m.type==='bluff'){
+    if(!G.last)return;
+    const lied=G.last.cards.some(c=>c.slice(0,-1)!==G.rank);
+    const loser=lied?G.last.by:i, starter=lied?i:G.last.by;
+    G.log=`${p.name} called bluff. ${lp.name} had ${G.last.cards.join(' ')}. ${G.players[loser].name} takes ${G.pile.length} cards.`;
+    G.players[loser].hand.push(...G.pile);
+    if(!lied&&!lp.hand.length)G.winner=G.last.by; else newRound(starter);
+    return sync();
+  }
+  if(m.type!=='play'&&m.type!=='pass')return;
+  // the previous player emptied their hand and was not challenged
+  if(lp&&!lp.hand.length){G.winner=G.last.by;return sync();}
+  if(m.type==='play'){
+    const idx=[...new Set(m.idx)].filter(n=>Number.isInteger(n)&&n>=0&&n<p.hand.length);
+    if(!idx.length||idx.length>4)return;
+    if(!G.rank){if(!RANKS.includes(m.rank))return;G.rank=m.rank;}
+    const cards=idx.map(n=>p.hand[n]);
+    p.hand=p.hand.filter((_,n)=>!idx.includes(n));
+    G.pile.push(...cards);
+    G.last={by:i,cards};
+    G.log=`${p.name} says: ${cards.length} × ${G.rank}`;
+  }else G.log=p.name+' passed.';
+  advance();sync();
+}
+function sync(){
+  G.players.forEach((p,i)=>{
+    const v={type:'state',me:i,started:G.started,turn:G.turn,rank:G.rank,pile:G.pile?G.pile.length:0,
+      canBluff:!!G.last,winner:G.winner??null,log:G.log,hand:p.hand,
+      players:G.players.map(x=>({name:x.name,count:x.hand.length,online:x.online}))};
+    if(i===0)render(v); else if(p.online)p.conn.send(v);
+  });
+}
+
+/* ---------- Guest ---------- */
+function joinRoom(){
+  const name=myName();
+  code=$('code').value.trim().toUpperCase();
+  if(!code)return home('Enter the room code.');
+  isHost=false;
+  if(peer)peer.destroy();
+  $('app').innerHTML='<h1>Joining…</h1><button onclick="location.reload()">Cancel</button>';
+  peer=new Peer();
+  peer.on('error',()=>home('Could not reach room '+code+'. Check the code.'));
+  peer.on('open',()=>{
+    conn=peer.connect('bluffgame-'+code,{reliable:true});
+    conn.on('open',()=>conn.send({type:'join',name,token}));
+    conn.on('data',m=>m.type==='state'?render(m):home(m.text));
+    conn.on('close',()=>home('Lost connection to the host.'));
+  });
+}
+const send=m=>isHost?act(0,m):conn.send(m);
+
+/* ---------- Screen ---------- */
+function render(v){
+  if(!view||view.hand.join()!==v.hand.join())selected.clear();
+  view=v;
+  const list=v.players.map((p,i)=>`<div class="p ${v.started&&i===v.turn?'turn':''}">${esc(p.name)}${i===v.me?' (you)':''}${v.started?' 🂠'+p.count:''}${p.online?'':' ⚠️'}</div>`).join('');
+  if(!v.started){
+    $('app').innerHTML=`<h1>Room ${esc(code)}</h1><button onclick="invite(this)">Copy invite link</button>
+    <div class="players">${list}</div>
+    ${isHost?`<button onclick="start()" ${v.players.length<2?'disabled':''}>Start game</button>`:'<p>Waiting for the host to start</p>'}`;
+    return;
+  }
+  if(v.winner!==null){
+    $('app').innerHTML=`<h1>🏆 ${esc(v.players[v.winner].name)} wins!</h1><p class="log">${esc(v.log)}</p>
+    ${isHost?'<button onclick="start()">Play again</button>':'<p>Waiting for the host to restart</p>'}`;
+    return;
+  }
+  const mine=v.turn===v.me;
+  $('app').innerHTML=`<div class="players">${list}</div>
+  <div class="table"><div>${'<span class="back"></span>'.repeat(Math.min(v.pile,10))}</div>
+  <b>${v.pile} cards in pile${v.rank?', claiming '+v.rank:''}</b><div class="log">${esc(v.log)}</div></div>
+  <h3>${mine?'Your turn':esc(v.players[v.turn].name)+"'s turn"}</h3>
+  <div class="hand">${v.hand.map((c,i)=>`<button class="card ${/[♥♦]/.test(c)?'r':''} ${selected.has(i)?'sel':''}" onclick="pick(${i},this)">${c}</button>`).join('')}</div>
+  ${mine&&!v.rank?`<label>Claim as <select id="rank">${RANKS.map(r=>`<option>${r}</option>`).join('')}</select></label><br>`:''}
+  <button id="play" onclick="play()" ${mine&&selected.size?'':'disabled'}>Play cards</button>
+  <button onclick="send({type:'pass'})" ${mine?'':'disabled'}>Pass</button>
+  <button class="red" onclick="send({type:'bluff'})" ${mine&&v.canBluff?'':'disabled'}>Bluff!</button>`;
+}
+function pick(i,el){
+  if(selected.has(i))selected.delete(i);
+  else if(selected.size<4)selected.add(i);
+  el.classList.toggle('sel',selected.has(i));
+  $('play').disabled=!(view.turn===view.me&&selected.size);
+}
+function play(){send({type:'play',idx:[...selected],rank:$('rank')?.value});}
+function invite(b){
+  const url=location.origin+location.pathname+'?room='+code;
+  navigator.clipboard.writeText(url).then(()=>b.textContent='Link copied',()=>prompt('Copy this link',url));
+}
+home();
+</script>
+</body>
+</html>
