@@ -51,6 +51,13 @@ button:disabled{opacity:.35}
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
 #mute{position:fixed;top:6px;right:6px;z-index:6;padding:8px 10px;margin:0;background:#0006;color:#fff}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.bar{display:flex;gap:6px;align-items:center;padding-right:52px}.bar b{margin-right:auto}
+.bar button{padding:8px 11px;margin:0;font-size:.85rem}
+.mini{width:46px;height:66px;border-radius:8px;background:#fff;color:#111;border:3px dashed #b3262b;display:grid;place-content:center;font:bold 1.5rem Georgia,serif;animation:drop .35s}
+.hint{background:#fff8e7;color:#22302b;border-radius:12px;padding:9px 12px;margin:6px 0;font-size:.9rem}
+.card.true{background:#d9ffe6}.card.sel.true{box-shadow:0 0 0 4px #2fd36b}
+.ranks button small{display:block;font-size:.65rem;opacity:.75}
+.save{background:#0004;border-radius:16px;padding:12px;margin:12px 0}
 </style>
 </head>
 <body>
@@ -66,25 +73,51 @@ token=token||Math.random().toString(36).slice(2);
 try{sessionStorage.setItem('bt',token)}catch(e){}
 let peer,conn,isHost=false,code='',view=null,selected=new Set(),G=null,pickedRank='A';
 
+const KEY='bluffSave';
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let hints=load('bluffHints')??true,autoSeq=null,retry;
 function home(msg=''){
-  const room=new URLSearchParams(location.search).get('room')||'';
+  const room=new URLSearchParams(location.search).get('room')||'',sv=load(KEY);
   $('app').innerHTML=`<h1>🂠 Bluff</h1>
+  ${sv?`<div class="save">Saved room <b>${esc(sv.code)}</b><br><button onclick="resume()">Resume game</button><button class="soft" onclick="forget()">Delete</button></div>`:''}
   <input id="name" placeholder="Your name" maxlength="12"><br>
-  <button onclick="createRoom()">Create room</button><p style="margin:16px">or join a friend</p>
+  <button onclick="createRoom()">Create new room</button><p style="margin:14px">or join a friend</p>
   <input id="code" placeholder="Room code" maxlength="5" value="${esc(room)}">
   <button onclick="joinRoom()">Join room</button><p>${esc(msg)}</p>`;
 }
+function resume(){
+  const sv=load(KEY);token=sv.token;
+  try{sessionStorage.setItem('bt',token)}catch(e){}
+  if(sv.host)createRoom(sv);else{code=sv.code;connect(sv.name);}
+}
+function forget(){if(confirm('Delete this saved game?')){try{localStorage.removeItem(KEY)}catch(e){}home();}}
+function leave(){if(confirm('Leave the room? You can resume it later.'))location.href=location.pathname;}
 const myName=()=>$('name').value.trim()||'Player';
 
 /* ---------- Host: holds the real game ---------- */
-function createRoom(){
-  const name=myName();
-  code=Math.random().toString(36).slice(2,7).toUpperCase().padEnd(5,'X');
+function createRoom(sv){
   isHost=true;
-  G={players:[{token,name,hand:[],conn:null,online:true}],started:false,log:'Waiting for friends'};
+  if(sv){
+    code=sv.code;G=sv.G;
+    G.players.forEach((p,i)=>{p.conn=null;p.online=i===0;});
+    G.wait=G.started&&G.winner===null;
+  }else{
+    const name=myName();
+    code=Math.random().toString(36).slice(2,7).toUpperCase().padEnd(5,'X');
+    G={players:[{token,name,hand:[],conn:null,online:true}],started:false,log:'Waiting for friends'};
+  }
+  $('app').innerHTML='<h1>Opening room…</h1><button onclick="location.reload()">Cancel</button>';
+  openHost();
+}
+function openHost(){
   peer=new Peer('bluffgame-'+code);
   peer.on('open',sync);
-  peer.on('error',e=>home('Connection problem ('+e.type+'). Try again.'));
+  peer.on('disconnected',()=>{if(!peer.destroyed)peer.reconnect();});
+  peer.on('error',e=>{
+    if(e.type==='unavailable-id'){peer.destroy();setTimeout(openHost,3000);}
+    else if(e.type==='browser-incompatible')home('This browser is not supported.');
+  });
   peer.on('connection',c=>{
     c.on('data',m=>{
       if(m.type==='join')return join(c,m);
@@ -94,28 +127,33 @@ function createRoom(){
     c.on('close',()=>{
       const p=G.players.find(x=>x.conn===c);
       if(!p)return;
-      if(!G.started)G.players.splice(G.players.indexOf(p),1);
-      else{p.online=false;G.log=p.name+' disconnected';if(G.players[G.turn]===p)advance();}
+      p.online=false;
+      if(G.started){G.log=p.name+' disconnected';G.wait=G.winner===null;}
       sync();
     });
   });
 }
+function carryOn(){
+  G.wait=false;
+  if(!G.players[G.turn].online)advance();
+  G.changed=true;sync();
+}
 function join(c,m){
   let p=G.players.find(x=>x.token===m.token);
-  if(p){p.conn=c;p.online=true;}
+  if(p){p.conn=c;p.online=true;if(G.players.every(x=>x.online))G.wait=false;}
   else if(G.started||G.players.length>=8)return c.send({type:'error',text:'Room is full or the game has started.'});
   else G.players.push({token:m.token,name:String(m.name).slice(0,12),hand:[],conn:c,online:true});
   sync();
 }
 function start(){
-  if(G.players.length<2)return;
+  if(G.players.filter(p=>p.online).length<2)return;
   const deck=RANKS.flatMap(r=>['♠','♥','♦','♣'].map(s=>r+s));
   for(let i=deck.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
   G.players=G.players.filter(p=>p.online);
   G.players.forEach(p=>p.hand=[]);
   deck.forEach((c,i)=>G.players[i%G.players.length].hand.push(c));
   G.players.forEach(p=>p.hand.sort((a,b)=>RANKS.indexOf(a.slice(0,-1))-RANKS.indexOf(b.slice(0,-1))));
-  Object.assign(G,{changed:true,started:true,turn:0,pile:[],rank:null,last:null,winner:null,reveal:null,log:'Cards dealt. '+G.players[0].name+' starts.'});
+  Object.assign(G,{wait:false,changed:true,started:true,turn:0,pile:[],rank:null,last:null,winner:null,reveal:null,log:'Cards dealt. '+G.players[0].name+' starts.'});
   sync();
 }
 function newRound(i){G.pile=[];G.rank=null;G.last=null;G.turn=i;if(!G.players[i].online)advance();}
@@ -132,7 +170,7 @@ function advance(){
   }
 }
 function act(i,m){
-  if(!G.started||G.winner!==null||i!==G.turn)return;
+  if(!G.started||G.wait||G.winner!==null||i!==G.turn)return;
   const mark=()=>G.changed=true;
   const p=G.players[i],lp=G.last&&G.players[G.last.by];
   if(m.type==='bluff'){
@@ -165,8 +203,9 @@ function act(i,m){
 }
 function sync(){
   G.seq=(G.seq||0)+(G.changed?1:0);G.changed=false;
+  store(KEY,{host:true,code,token,G:{...G,players:G.players.map(p=>({...p,conn:null}))}});
   G.players.forEach((p,i)=>{
-    const v={type:'state',seq:G.seq,me:i,started:G.started,turn:G.turn,rank:G.rank,pile:G.pile?G.pile.length:0,
+    const v={type:'state',wait:G.wait,seq:G.seq,me:i,started:G.started,turn:G.turn,rank:G.rank,pile:G.pile?G.pile.length:0,
       canBluff:!!G.last,claim:G.last?{by:G.last.by,n:G.last.cards.length}:null,reveal:G.reveal,winner:G.winner??null,log:G.log,hand:p.hand,
       players:G.players.map(x=>({name:x.name,count:x.hand.length,online:x.online}))};
     if(i===0)render(v); else if(p.online)p.conn.send(v);
@@ -178,19 +217,26 @@ function joinRoom(){
   const name=myName();
   code=$('code').value.trim().toUpperCase();
   if(!code)return home('Enter the room code.');
-  isHost=false;
-  if(peer)peer.destroy();
-  $('app').innerHTML='<h1>Joining…</h1><button onclick="location.reload()">Cancel</button>';
-  peer=new Peer();
-  peer.on('error',()=>home('Could not reach room '+code+'. Check the code.'));
-  peer.on('open',()=>{
-    conn=peer.connect('bluffgame-'+code,{reliable:true});
+  connect(name);
+}
+function connect(name){
+  isHost=false;clearTimeout(retry);
+  if(peer){const old=peer;peer=null;old.destroy();}
+  if(!view)$('app').innerHTML=`<h1>Connecting…</h1><p>Room ${esc(code)}. The host must have it open.</p><button onclick="location.reload()">Cancel</button>`;
+  const me=peer=new Peer();
+  const again=()=>{if(peer!==me)return;clearTimeout(retry);retry=setTimeout(()=>connect(name),3000);};
+  me.on('error',again);
+  me.on('open',()=>{
+    conn=me.connect('bluffgame-'+code,{reliable:true});
     conn.on('open',()=>conn.send({type:'join',name,token}));
-    conn.on('data',m=>m.type==='state'?render(m):home(m.text));
-    conn.on('close',()=>home('Lost connection to the host.'));
+    conn.on('data',m=>{
+      if(m.type==='state'){store(KEY,{host:false,code,token,name});render(m);}
+      else{peer=null;me.destroy();home(m.text);}
+    });
+    conn.on('close',again);
   });
 }
-const send=m=>isHost?act(0,m):conn.send(m);
+const send=m=>isHost?act(0,m):conn?.open&&conn.send(m);
 
 /* ---------- Screen ---------- */
 const NAMES={A:'Ace',J:'Jack',Q:'Queen',K:'King'};
@@ -234,46 +280,67 @@ function effects(v){
 function render(v){
   draw(v);effects(v);
 }
+const rankOf=c=>c.slice(0,-1);
+const count=r=>view.hand.filter(c=>rankOf(c)===r).length;
+function autoPick(r){
+  selected=new Set(view.hand.map((c,i)=>rankOf(c)===r?i:-1).filter(i=>i>=0).slice(0,4));
+}
+function hintText(v){
+  if(v.turn!==v.me)return 'Watch the claims. If you hold many of that card yourself, someone may be lying.';
+  if(!v.rank)return 'You start. Choose a card name below. Your matching cards are picked for you (green).';
+  const n=count(v.rank),r=rankName(v.rank,2);
+  const t=n?`You have ${n} real ${r}. They are picked, so just press Play.`:`You have no ${r}. Pass to stay safe, or tap any cards to bluff.`;
+  return t+(v.claim?' Press Call bluff only if you think the last player lied.':'');
+}
 function draw(v){
   if(!view||view.hand.join()!==v.hand.join())selected.clear();
   view=v;
-  const list=v.players.map((p,i)=>`<div class="p ${v.started&&i===v.turn?'turn':''}"><div class="av">${esc([...p.name][0].toUpperCase())}</div>${i===v.me?'You':esc(p.name)}<br>${!p.online?'Offline':v.started?p.count+' cards':'Ready'}</div>`).join('');
-  if(!v.started){
-    $('app').innerHTML=`<h1>Room ${esc(code)}</h1><button class="soft" onclick="invite(this)">Copy invite link</button>
-    <div class="players">${list}</div>
-    ${isHost?`<button onclick="start()" ${v.players.length<2?'disabled':''}>Start game</button>`:'<p>Waiting for the host to start</p>'}`;
-    return;
+  const mine=v.turn===v.me&&!v.wait,c=v.claim;
+  if(v.started&&mine&&autoSeq!==v.seq){
+    autoSeq=v.seq;
+    if(!v.rank)pickedRank=[...RANKS].sort((a,b)=>count(b)-count(a))[0];
+    autoPick(v.rank||pickedRank);
   }
   const who=i=>i===v.me?'You':esc(v.players[i].name);
+  const bar=`<div class="bar"><b>Room ${esc(code)}</b><button class="soft" onclick="toggleHints()">Hints ${hints?'on':'off'}</button>${isHost&&v.started?'<button class="soft" onclick="restart()">Restart</button>':''}<button class="soft" onclick="leave()">Exit</button></div>`;
+  const list=`<div class="players">${v.players.map((p,i)=>`<div class="p ${v.started&&i===v.turn?'turn':''}"><div class="av">${esc([...p.name][0].toUpperCase())}</div>${who(i)}<br>${!p.online?'Offline':v.started?p.count+' cards':'Ready'}</div>`).join('')}</div>`;
+  if(!v.started){
+    $('app').innerHTML=`${bar}${list}<button class="soft" onclick="invite(this)">Copy invite link</button><br>
+    ${isHost?`<button onclick="start()" ${v.players.filter(p=>p.online).length<2?'disabled':''}>Start game</button>`:'<p>Waiting for the host to start</p>'}
+    ${hints?'<div class="hint">Get rid of all your cards first. You may lie, but if someone catches you, you take the whole pile.</div>':''}`;
+    return;
+  }
   const shown=v.reveal?`<div class="verdict">${v.reveal.lied?'It was a bluff!':'It was true!'}</div>
-    <div class="stack">${v.reveal.cards.map(face).join('')}</div>
-    <div>${esc(v.reveal.loser)} takes ${v.reveal.n} cards</div>`:'';
+    <div class="stack">${v.reveal.cards.map(face).join('')}</div><div>${esc(v.reveal.loser)} takes ${v.reveal.n} cards</div>`:'';
   if(v.winner!==null){
-    $('app').innerHTML=`<h1>🏆 ${who(v.winner)} ${v.winner===v.me?'win':'wins'}!</h1><div class="table">${shown||esc(v.log)}</div>
+    $('app').innerHTML=`${bar}<h1>🏆 ${who(v.winner)} ${v.winner===v.me?'win':'wins'}!</h1><div class="table">${shown||esc(v.log)}</div>
     ${isHost?'<button onclick="start()">Play again</button>':'<p>Waiting for the host to restart</p>'}`;
     return;
   }
-  const mine=v.turn===v.me,c=v.claim;
-  const centre=c?`<div class="claim">${who(c.by)} claimed</div>
-    <div class="stack"><span class="big">${c.n} × ${v.rank}</span>${'<span class="back"></span>'.repeat(c.n)}</div>
-    <div>${c.n} ${rankName(v.rank,c.n)}</div>`
+  const centre=c?`<div class="claim">${who(c.by)} played ${c.n} card${c.n>1?'s':''}</div>
+    <div class="stack">${`<span class="mini">${v.rank}</span>`.repeat(c.n)}</div>
+    <div>Says: “${c.n>1?'These are':'This is'} ${c.n} ${rankName(v.rank,c.n)}”</div>`
     :shown||'<div class="claim">New round</div><div>Pile is empty</div>';
-  $('app').innerHTML=`<div class="players">${list}</div>
+  $('app').innerHTML=`${bar}${list}
   <div class="table">${centre}<div class="log">${v.pile} cards in pile. ${v.reveal?'':esc(v.log)}</div></div>
-  <div class="dock"><b>${mine?'Your turn':'Waiting for '+who(v.turn)}</b>
-  <div class="hand">${v.hand.map((k,i)=>`<button class="card ${/[♥♦]/.test(k)?'r':''} ${selected.has(i)?'sel':''}" onclick="pick(${i},this)">${k.slice(0,-1)}<br>${k.slice(-1)}</button>`).join('')}</div>
-  ${mine&&!v.rank?`<div>Choose the card to claim</div><div class="ranks">${RANKS.map(r=>`<button class="${r===pickedRank?'on':''}" onclick="setRank('${r}')">${r}</button>`).join('')}</div>`:''}
+  <div class="dock">${v.wait?`<b>Waiting for players to come back</b><br>${isHost?'<button onclick="carryOn()">Continue without them</button>':''}`:`<b>${mine?'Your turn':'Waiting for '+who(v.turn)}</b>`}
+  ${hints&&!v.wait?`<div class="hint">💡 ${hintText(v)}</div>`:''}
+  <div class="hand">${v.hand.map((k,i)=>`<button class="card ${/[♥♦]/.test(k)?'r':''} ${rankOf(k)===(v.rank||(mine&&pickedRank))?'true':''} ${selected.has(i)?'sel':''}" onclick="pick(${i},this)">${rankOf(k)}<br>${k.slice(-1)}</button>`).join('')}</div>
+  ${mine&&!v.rank?`<div class="ranks">${RANKS.map(r=>`<button class="${r===pickedRank?'on':''}" onclick="setRank('${r}')">${r}<small>${count(r)} held</small></button>`).join('')}</div>`:''}
   <div class="actions"><button id="play" onclick="play()"></button>
   <button class="soft" onclick="send({type:'pass'})" ${mine?'':'disabled'}>Pass</button>
-  <button class="red" onclick="send({type:'bluff'})" ${mine&&v.canBluff?'':'disabled'}>Bluff!</button></div></div>`;
+  <button class="red" onclick="send({type:'bluff'})" ${mine&&v.canBluff?'':'disabled'}>Call bluff</button></div></div>`;
   label();
 }
 function label(){
-  const b=$('play'),n=selected.size;
-  b.disabled=!(view.turn===view.me&&n);
-  b.textContent=n?`Claim ${n} × ${view.rank||pickedRank}`:'Select cards';
+  const b=$('play'),n=selected.size,r=view.rank||pickedRank;
+  const fake=[...selected].some(i=>rankOf(view.hand[i])!==r);
+  b.disabled=!(view.turn===view.me&&!view.wait&&n);
+  b.textContent=n?`${fake?'😏 Bluff':'✅ Play'}: ${n} ${rankName(r,n)}`:'Tap cards to play';
 }
-function setRank(r){pickedRank=r;document.querySelectorAll('.ranks button').forEach(b=>b.classList.toggle('on',b.textContent===r));label();}
+function setRank(r){pickedRank=r;autoPick(r);draw(view);}
+function toggleHints(){hints=!hints;store('bluffHints',hints);draw(view);}
+function restart(){if(confirm('Deal a new game for everyone?'))start();}
 function pick(i,el){
   tone([selected.has(i)?420:620],'sine',.05,.08);
   if(selected.has(i))selected.delete(i);
