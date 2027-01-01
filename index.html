@@ -2,33 +2,59 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Bluff with friends</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Trebuchet MS',sans-serif;background:radial-gradient(circle at 50% 30%,#17705a,#08352c) fixed;color:#fff8e7;min-height:100vh;text-align:center;padding:16px}
-main{max-width:640px;margin:auto}
-h1{font:bold 3.2rem Georgia,serif;margin:24px 0}
-input,select,button{font:inherit;padding:12px;border-radius:10px;border:0;margin:4px}
-button{background:#ffc83d;color:#2b1d00;font-weight:bold;cursor:pointer}
-button:disabled{opacity:.35;cursor:default}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,sans-serif;background:#0b3d30 radial-gradient(circle at 50% 30%,#1b7a60,#08291f) fixed;color:#fff8e7;min-height:100vh;text-align:center;padding:12px 10px env(safe-area-inset-bottom)}
+main{max-width:600px;margin:auto}
+h1{font:bold 2.6rem Georgia,serif;margin:20px 0}
+input,button{font:inherit;font-size:1rem;padding:13px 16px;border-radius:12px;border:0;margin:4px}
+input{width:min(100%,280px);text-align:center}
+button{background:#ffc83d;color:#2b1d00;font-weight:700;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.35}
 .red{background:#e5484d;color:#fff}
-.players{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
-.p{background:#0006;padding:8px 14px;border-radius:20px;border:2px solid transparent}
-.turn{border-color:#ffc83d;box-shadow:0 0 14px #ffc83d}
-.table{min-height:170px;border:6px solid #6b4423;border-radius:90px;margin:12px 0;padding:24px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.back{display:inline-block;width:38px;height:56px;border:3px solid #fff;border-radius:6px;background:repeating-linear-gradient(45deg,#b3262b 0 5px,#7d151a 5px 10px);margin-left:-18px;animation:drop .3s}
+.soft{background:#fff3;color:#fff}
+.players{display:flex;gap:8px;overflow-x:auto;padding:10px 4px}
+.players>:first-child{margin-left:auto}.players>:last-child{margin-right:auto}
+.p{flex:0 0 82px;background:#0005;border-radius:14px;padding:8px 4px;border:2px solid transparent;font-size:.85rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.av{width:36px;height:36px;border-radius:50%;background:#fff8e7;color:#0b3d30;font-weight:800;display:grid;place-items:center;margin:0 auto 4px}
+.turn{border-color:#ffc83d;box-shadow:0 0 12px #ffc83d inset}
+.table{border:6px solid #6b4423;border-radius:36px;background:#0002;min-height:210px;margin:6px 0;padding:14px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px}
+.claim{font-size:1.25rem;font-weight:700}
+.stack{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
+.back{width:44px;height:64px;border:3px solid #fff;border-radius:7px;background:repeating-linear-gradient(45deg,#b3262b 0 5px,#7d151a 5px 10px);animation:drop .35s}
 @keyframes drop{from{transform:translateY(-40px) rotate(20deg);opacity:0}}
-.hand{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:14px 0}
-.card{width:52px;height:76px;background:#fff;color:#111;border-radius:8px;margin:0;padding:0;font-size:1.25rem;transition:transform .15s}
-.card.r{color:#c81e24}
-.card.sel{transform:translateY(-12px);box-shadow:0 0 0 4px #ffc83d}
-.log{opacity:.85;font-size:.95rem;min-height:3em}
+.big{font:bold 2.4rem Georgia,serif;background:#fff;color:#111;border-radius:10px;padding:6px 14px;min-width:60px}
+.verdict{font-size:1.5rem;font-weight:800;color:#ffc83d}
+.log{font-size:.9rem;opacity:.85}
+.dock{position:sticky;bottom:0;background:#06221af2;border-radius:18px 18px 0 0;padding:10px 6px calc(10px + env(safe-area-inset-bottom))}
+.hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;max-height:34vh;overflow-y:auto;padding:10px 4px 4px}
+.card{height:66px;background:#fff;color:#111;margin:0;padding:0;border-radius:8px;font-size:1.1rem;line-height:1.2;transition:transform .15s}
+.card.r,.r{color:#c81e24}
+.card.sel{transform:translateY(-6px);box-shadow:0 0 0 4px #ffc83d;background:#fff4cc}
+.ranks{display:flex;overflow-x:auto;gap:4px;padding:4px}
+.ranks button{flex:0 0 44px;padding:10px 0;margin:0;background:#fff3;color:#fff}
+.ranks button.on{background:#ffc83d;color:#000}
+.actions{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px}
+.actions button{margin:0;padding:15px 4px}
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:5}
+#flash.green{background:#22ff7a33;box-shadow:inset 0 0 90px 30px #22ff7a;animation:flash 1.6s}
+#flash.red{background:#ff2a2a40;box-shadow:inset 0 0 90px 30px #ff2a2a;animation:flash 1.6s}
+@keyframes flash{0%,35%,70%{opacity:1}20%,55%{opacity:.35}100%{opacity:0}}
+.shake{animation:shake .5s}
+@keyframes shake{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.verdict,.claim{animation:pop .4s}
+@keyframes pop{from{transform:scale(.4);opacity:0}}
+.bit{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;animation:fall 2.8s ease-in forwards}
+@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
+#mute{position:fixed;top:6px;right:6px;z-index:6;padding:8px 10px;margin:0;background:#0006;color:#fff}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<div id="flash"></div><button id="mute" aria-label="Sound on or off">🔊</button>
 <main id="app"></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -38,7 +64,7 @@ let token;
 try{token=sessionStorage.getItem('bt')}catch(e){}
 token=token||Math.random().toString(36).slice(2);
 try{sessionStorage.setItem('bt',token)}catch(e){}
-let peer,conn,isHost=false,code='',view=null,selected=new Set(),G=null;
+let peer,conn,isHost=false,code='',view=null,selected=new Set(),G=null,pickedRank='A';
 
 function home(msg=''){
   const room=new URLSearchParams(location.search).get('room')||'';
@@ -89,7 +115,7 @@ function start(){
   G.players.forEach(p=>p.hand=[]);
   deck.forEach((c,i)=>G.players[i%G.players.length].hand.push(c));
   G.players.forEach(p=>p.hand.sort((a,b)=>RANKS.indexOf(a.slice(0,-1))-RANKS.indexOf(b.slice(0,-1))));
-  Object.assign(G,{started:true,turn:0,pile:[],rank:null,last:null,winner:null,log:'Cards dealt. '+G.players[0].name+' starts.'});
+  Object.assign(G,{changed:true,started:true,turn:0,pile:[],rank:null,last:null,winner:null,reveal:null,log:'Cards dealt. '+G.players[0].name+' starts.'});
   sync();
 }
 function newRound(i){G.pile=[];G.rank=null;G.last=null;G.turn=i;if(!G.players[i].online)advance();}
@@ -107,19 +133,23 @@ function advance(){
 }
 function act(i,m){
   if(!G.started||G.winner!==null||i!==G.turn)return;
+  const mark=()=>G.changed=true;
   const p=G.players[i],lp=G.last&&G.players[G.last.by];
   if(m.type==='bluff'){
     if(!G.last)return;
+    mark();
     const lied=G.last.cards.some(c=>c.slice(0,-1)!==G.rank);
     const loser=lied?G.last.by:i, starter=lied?i:G.last.by;
     G.log=`${p.name} called bluff. ${lp.name} had ${G.last.cards.join(' ')}. ${G.players[loser].name} takes ${G.pile.length} cards.`;
+    G.reveal={cards:G.last.cards,lied,loser:G.players[loser].name,n:G.pile.length};
     G.players[loser].hand.push(...G.pile);
     if(!lied&&!lp.hand.length)G.winner=G.last.by; else newRound(starter);
     return sync();
   }
   if(m.type!=='play'&&m.type!=='pass')return;
   // the previous player emptied their hand and was not challenged
-  if(lp&&!lp.hand.length){G.winner=G.last.by;return sync();}
+  if(lp&&!lp.hand.length){mark();G.reveal=null;G.winner=G.last.by;return sync();}
+  G.reveal=null;
   if(m.type==='play'){
     const idx=[...new Set(m.idx)].filter(n=>Number.isInteger(n)&&n>=0&&n<p.hand.length);
     if(!idx.length||idx.length>4)return;
@@ -130,12 +160,14 @@ function act(i,m){
     G.last={by:i,cards};
     G.log=`${p.name} says: ${cards.length} × ${G.rank}`;
   }else G.log=p.name+' passed.';
+  mark();
   advance();sync();
 }
 function sync(){
+  G.seq=(G.seq||0)+(G.changed?1:0);G.changed=false;
   G.players.forEach((p,i)=>{
-    const v={type:'state',me:i,started:G.started,turn:G.turn,rank:G.rank,pile:G.pile?G.pile.length:0,
-      canBluff:!!G.last,winner:G.winner??null,log:G.log,hand:p.hand,
+    const v={type:'state',seq:G.seq,me:i,started:G.started,turn:G.turn,rank:G.rank,pile:G.pile?G.pile.length:0,
+      canBluff:!!G.last,claim:G.last?{by:G.last.by,n:G.last.cards.length}:null,reveal:G.reveal,winner:G.winner??null,log:G.log,hand:p.hand,
       players:G.players.map(x=>({name:x.name,count:x.hand.length,online:x.online}))};
     if(i===0)render(v); else if(p.online)p.conn.send(v);
   });
@@ -161,39 +193,95 @@ function joinRoom(){
 const send=m=>isHost?act(0,m):conn.send(m);
 
 /* ---------- Screen ---------- */
+const NAMES={A:'Ace',J:'Jack',Q:'Queen',K:'King'};
+const rankName=(r,n)=>(NAMES[r]||r)+(n>1?'s':'');
+const face=c=>`<span class="big ${/[♥♦]/.test(c)?'r':''}">${c}</span>`;
+let audio,muted=false,seen=null;
+addEventListener('pointerdown',()=>{try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}});
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇':'🔊';};
+function tone(freqs,type='sine',step=.1,vol=.15){
+  if(muted||!audio)return;
+  freqs.forEach((f,i)=>{
+    const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*step;
+    o.type=type;o.frequency.value=f;
+    g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+step*1.8);
+    o.connect(g).connect(audio.destination);o.start(t);o.stop(t+step*2);
+  });
+}
+const buzz=p=>{if(!muted)navigator.vibrate?.(p)};
+function confetti(){
+  for(let i=0;i<70;i++){
+    const d=document.createElement('i');d.className='bit';
+    d.style.cssText=`left:${Math.random()*100}vw;background:hsl(${Math.random()*360} 90% 60%);animation-delay:${Math.random()}s`;
+    document.body.append(d);setTimeout(()=>d.remove(),4000);
+  }
+}
+function flash(color){const f=$('flash');f.className='';void f.offsetWidth;f.className=color;}
+function effects(v){
+  if(v.seq===seen)return;
+  seen=v.seq;
+  if(!v.started)return;
+  if(v.reveal){
+    if(v.reveal.lied){flash('red');tone([300,220,150],'sawtooth',.18);buzz([120,60,120]);$('app').className='shake';setTimeout(()=>$('app').className='',600);}
+    else{flash('green');tone([523,659,784,1047]);buzz(80);}
+  }
+  else if(v.log.includes('says:'))tone([700,450],'triangle',.06);
+  else if(v.log.includes('passed'))tone([260],'sine',.12);
+  else tone([400,500,600,700,800],'triangle',.06);
+  if(v.winner!==null){setTimeout(()=>{tone([523,523,523,698,880],'square',.15,.08);confetti();},v.reveal?900:0);}
+  else if(v.turn===v.me){setTimeout(()=>{tone([880,1175]);buzz(40);},v.reveal?900:250);}
+}
 function render(v){
+  draw(v);effects(v);
+}
+function draw(v){
   if(!view||view.hand.join()!==v.hand.join())selected.clear();
   view=v;
-  const list=v.players.map((p,i)=>`<div class="p ${v.started&&i===v.turn?'turn':''}">${esc(p.name)}${i===v.me?' (you)':''}${v.started?' 🂠'+p.count:''}${p.online?'':' ⚠️'}</div>`).join('');
+  const list=v.players.map((p,i)=>`<div class="p ${v.started&&i===v.turn?'turn':''}"><div class="av">${esc([...p.name][0].toUpperCase())}</div>${i===v.me?'You':esc(p.name)}<br>${!p.online?'Offline':v.started?p.count+' cards':'Ready'}</div>`).join('');
   if(!v.started){
-    $('app').innerHTML=`<h1>Room ${esc(code)}</h1><button onclick="invite(this)">Copy invite link</button>
+    $('app').innerHTML=`<h1>Room ${esc(code)}</h1><button class="soft" onclick="invite(this)">Copy invite link</button>
     <div class="players">${list}</div>
     ${isHost?`<button onclick="start()" ${v.players.length<2?'disabled':''}>Start game</button>`:'<p>Waiting for the host to start</p>'}`;
     return;
   }
+  const who=i=>i===v.me?'You':esc(v.players[i].name);
+  const shown=v.reveal?`<div class="verdict">${v.reveal.lied?'It was a bluff!':'It was true!'}</div>
+    <div class="stack">${v.reveal.cards.map(face).join('')}</div>
+    <div>${esc(v.reveal.loser)} takes ${v.reveal.n} cards</div>`:'';
   if(v.winner!==null){
-    $('app').innerHTML=`<h1>🏆 ${esc(v.players[v.winner].name)} wins!</h1><p class="log">${esc(v.log)}</p>
+    $('app').innerHTML=`<h1>🏆 ${who(v.winner)} ${v.winner===v.me?'win':'wins'}!</h1><div class="table">${shown||esc(v.log)}</div>
     ${isHost?'<button onclick="start()">Play again</button>':'<p>Waiting for the host to restart</p>'}`;
     return;
   }
-  const mine=v.turn===v.me;
+  const mine=v.turn===v.me,c=v.claim;
+  const centre=c?`<div class="claim">${who(c.by)} claimed</div>
+    <div class="stack"><span class="big">${c.n} × ${v.rank}</span>${'<span class="back"></span>'.repeat(c.n)}</div>
+    <div>${c.n} ${rankName(v.rank,c.n)}</div>`
+    :shown||'<div class="claim">New round</div><div>Pile is empty</div>';
   $('app').innerHTML=`<div class="players">${list}</div>
-  <div class="table"><div>${'<span class="back"></span>'.repeat(Math.min(v.pile,10))}</div>
-  <b>${v.pile} cards in pile${v.rank?', claiming '+v.rank:''}</b><div class="log">${esc(v.log)}</div></div>
-  <h3>${mine?'Your turn':esc(v.players[v.turn].name)+"'s turn"}</h3>
-  <div class="hand">${v.hand.map((c,i)=>`<button class="card ${/[♥♦]/.test(c)?'r':''} ${selected.has(i)?'sel':''}" onclick="pick(${i},this)">${c}</button>`).join('')}</div>
-  ${mine&&!v.rank?`<label>Claim as <select id="rank">${RANKS.map(r=>`<option>${r}</option>`).join('')}</select></label><br>`:''}
-  <button id="play" onclick="play()" ${mine&&selected.size?'':'disabled'}>Play cards</button>
-  <button onclick="send({type:'pass'})" ${mine?'':'disabled'}>Pass</button>
-  <button class="red" onclick="send({type:'bluff'})" ${mine&&v.canBluff?'':'disabled'}>Bluff!</button>`;
+  <div class="table">${centre}<div class="log">${v.pile} cards in pile. ${v.reveal?'':esc(v.log)}</div></div>
+  <div class="dock"><b>${mine?'Your turn':'Waiting for '+who(v.turn)}</b>
+  <div class="hand">${v.hand.map((k,i)=>`<button class="card ${/[♥♦]/.test(k)?'r':''} ${selected.has(i)?'sel':''}" onclick="pick(${i},this)">${k.slice(0,-1)}<br>${k.slice(-1)}</button>`).join('')}</div>
+  ${mine&&!v.rank?`<div>Choose the card to claim</div><div class="ranks">${RANKS.map(r=>`<button class="${r===pickedRank?'on':''}" onclick="setRank('${r}')">${r}</button>`).join('')}</div>`:''}
+  <div class="actions"><button id="play" onclick="play()"></button>
+  <button class="soft" onclick="send({type:'pass'})" ${mine?'':'disabled'}>Pass</button>
+  <button class="red" onclick="send({type:'bluff'})" ${mine&&v.canBluff?'':'disabled'}>Bluff!</button></div></div>`;
+  label();
 }
+function label(){
+  const b=$('play'),n=selected.size;
+  b.disabled=!(view.turn===view.me&&n);
+  b.textContent=n?`Claim ${n} × ${view.rank||pickedRank}`:'Select cards';
+}
+function setRank(r){pickedRank=r;document.querySelectorAll('.ranks button').forEach(b=>b.classList.toggle('on',b.textContent===r));label();}
 function pick(i,el){
+  tone([selected.has(i)?420:620],'sine',.05,.08);
   if(selected.has(i))selected.delete(i);
   else if(selected.size<4)selected.add(i);
   el.classList.toggle('sel',selected.has(i));
-  $('play').disabled=!(view.turn===view.me&&selected.size);
+  label();
 }
-function play(){send({type:'play',idx:[...selected],rank:$('rank')?.value});}
+function play(){send({type:'play',idx:[...selected],rank:pickedRank});}
 function invite(b){
   const url=location.origin+location.pathname+'?room='+code;
   navigator.clipboard.writeText(url).then(()=>b.textContent='Link copied',()=>prompt('Copy this link',url));
